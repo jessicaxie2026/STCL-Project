@@ -1,0 +1,121 @@
+// --- Configuration and Thresholds ---
+// Master (reference) laser peaks
+#define High_threshold1 1100
+#define Low_threshold1 630
+
+#define pin_input1 A4
+#define dpin_in 8       // Manual lock switch
+#define dpin_out 11     // Trigger input from Function Gen
+#define arraysize 150
+
+// --- Global Variables ---
+unsigned long t01, t02, start_time, time_peak, tstartsweep;
+unsigned long period = 100; // Safety timeout (ms) for one sweep
+int signalarray[arraysize];
+bool sweep_active = false;
+bool prev_trigger_state = false;
+int counter = 0;
+
+void setup() {
+  Serial.begin(115200);
+  analogReadResolution(12);
+  pinMode(dpin_in, INPUT_PULLUP);
+  pinMode(dpin_out, INPUT);
+  Serial.println("System Ready: Reading master peak 1 and master peak 2.");
+}
+
+void loop() {
+  bool manual_now = (digitalRead(dpin_in) == LOW);
+  bool trigger_now = (digitalRead(dpin_out) == LOW);
+
+  if (!manual_now) {
+    sweep_active = false;
+    prev_trigger_state = trigger_now;
+    return;
+  }
+
+  // Detect Trigger Start (Falling Edge)
+  if (!sweep_active) {
+    if (!prev_trigger_state && trigger_now) {
+      start_time = micros();
+      tstartsweep = millis();
+      counter = 0;
+      sweep_active = true;
+    }
+    prev_trigger_state = trigger_now;
+    return;
+  }
+
+  // Safety Timeout: Reset if sweep takes too long
+  if (millis() - tstartsweep > period) {
+    if (counter == 0) Serial.println("Missing peak: master peak 1");
+    else Serial.println("Missing peak: master peak 2");
+    sweep_active = false;
+    counter = 0;
+    return;
+  }
+
+  int sample = analogRead(pin_input1);
+
+  // PEAK 0: First master peak
+  if (counter == 0 && sample > High_threshold1) {
+    time_peak = micros();
+    int i = 0;
+    do {
+      if (i < arraysize) signalarray[i] = sample;
+      sample = analogRead(pin_input1);
+      i++;
+    } while (sample > Low_threshold1 && i < arraysize);
+
+    t01 = time_peak - start_time + peakfinder(i, micros() - time_peak);
+    counter++;
+  }
+
+  // PEAK 1: Second master peak
+  else if (counter == 1 && sample > High_threshold1) {
+    time_peak = micros();
+    int i = 0;
+    do {
+      if (i < arraysize) signalarray[i] = sample;
+      sample = analogRead(pin_input1);
+      i++;
+    } while (sample > Low_threshold1 && i < arraysize);
+
+    t02 = time_peak - start_time + peakfinder(i, micros() - time_peak);
+    counter++;
+  }
+
+  // --- VALIDATION AND OUTPUT ---
+  if (counter >= 2) {
+    sweep_active = false;
+
+    if (t02 > t01) {
+      Serial.print(t01); Serial.print(", ");
+      Serial.print(t02); Serial.print(", Spacing: ");
+      Serial.println(t02 - t01);
+    } else {
+      counter = 0;
+      Serial.println("Missing peak: invalid sequence");
+    }
+  }
+
+  prev_trigger_state = trigger_now;
+}
+
+// Savitzky-Golay Peak Finder
+unsigned long peakfinder(int number, unsigned long duration) {
+  if (number < 13) return 0;
+  unsigned long dt = duration / number;
+  int prev_d = 0;
+  for (int j = 6; j < (number - 7); j++) {
+    int current_d = (6 * signalarray[j+6] + 5 * signalarray[j+5] + 4 * signalarray[j+4] +
+                     3 * signalarray[j+3] + 2 * signalarray[j+2] + signalarray[j+1] -
+                     signalarray[j-1] - 2 * signalarray[j-2] - 3 * signalarray[j-3] -
+                     4 * signalarray[j-4] - 5 * signalarray[j-5] - 6 * signalarray[j-6]);
+    if (current_d <= 0 && j > 6) {
+      return (unsigned long)((j + (double)current_d / (prev_d - current_d)) * dt);
+    }
+    prev_d = current_d;
+  }
+  return 0;
+}
