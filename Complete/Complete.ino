@@ -24,6 +24,7 @@ float error = 0.0;
 int dac_output = 2000;          // last value written to the DAC
 bool sweep_active = false;
 bool prev_trigger_state = false;
+bool trigger_active_high = false;
 bool running = false;           // start stopped; send 's' to run
 bool pid_active = true;         // false = PID stopped, DAC holds, error still reported
 
@@ -102,6 +103,20 @@ void handleCommand(char *cmd) {
     pid_active = true;
     Serial.print("PID resumed from DAC = "); Serial.println(dac_output);
   }
+  else if (c == 't') {                  // th / tl -> start trigger on HIGH / LOW
+    char level = tolower(cmd[1]);
+    if (level == 'h') {
+      trigger_active_high = true;
+    } else if (level == 'l') {
+      trigger_active_high = false;
+    } else {
+      Serial.println("Use th for HIGH or tl for LOW trigger");
+      return;
+    }
+    prev_trigger_state = (digitalRead(dpin_out) == (trigger_active_high ? HIGH : LOW));
+    Serial.print("Trigger start level = ");
+    Serial.println(trigger_active_high ? "HIGH" : "LOW");
+  }
   else if (c == 'o') {                  // o2400 -> set DAC; o+10 / o-10 -> shift DAC (PID must be stopped)
     if (running && pid_active) {
       Serial.println("PID is running. Send h to stop it first.");
@@ -162,6 +177,7 @@ void handleCommand(char *cmd) {
     Serial.print("  Kp = "); Serial.print(laser2_K_p, 6);
     Serial.print("  Ki = "); Serial.print(laser2_K_i, 6);
     Serial.print("  sign2 = "); Serial.print(sign2);
+    Serial.print("  trigger = "); Serial.print(trigger_active_high ? "HIGH" : "LOW");
     Serial.print("  offset = "); Serial.print(offset, 1);
     Serial.print("  control = "); Serial.println(laser2_control_signal, 2);
   }
@@ -181,7 +197,7 @@ void setup() {
   dac_output = (int)clampDACValue(offset);       // remove these two lines if you
   analogWrite(pin_output2, dac_output);          // don't want DAC output at power-up
 
-  Serial.println("Commands: s start, q stop all, h stop PID (keep error output), g resume PID, oN set DAC (PID stopped), kpX Kp, kiX Ki, aX alpha ref, d1/d-1/d sign, fX offset, r reset, p status");
+  Serial.println("Commands: s start, q stop all, h stop PID (keep error output), g resume PID, th/tl trigger on HIGH/LOW, oN set DAC (PID stopped), kpX Kp, kiX Ki, aX alpha ref, d1/d-1/d sign, fX offset, r reset, p status");
   Serial.println("X may be absolute (kp0.7, o2400) or a shift (kp+0.1, o+10)");
 }
 
@@ -208,7 +224,7 @@ void loop() {
   if (!running) return;
 
   bool manual_now = (digitalRead(dpin_in) == LOW);
-  bool trigger_now = (digitalRead(dpin_out) == LOW);
+  bool trigger_now = (digitalRead(dpin_out) == (trigger_active_high ? HIGH : LOW));
 
   if (!manual_now) {
     sweep_active = false;
