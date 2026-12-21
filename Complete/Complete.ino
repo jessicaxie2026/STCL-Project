@@ -10,6 +10,9 @@
 #define dpin_out 11             // Trigger input
 #define pin_output2 DAC0
 
+const float DAC_MIN_COUNTS = 0.0f;
+const float DAC_MAX_COUNTS = 1000.0f;
+
 // --- Global Variables ---
 unsigned long t01, t02, t2, start_time, tstartsweep, time_peak;
 unsigned long lock_start_ms = 0;   // millis() when 's' was sent; timestamps count from here
@@ -17,11 +20,11 @@ unsigned long period = 100;
 int signalarray[arraysize];
 int counter;
 int max1 = 0;                   // height of reference peak 1
-int Range = 600;                // control swing: output = offset +/- Range/2
-float offset = 2615.0;          // midpoint of the output (DAC counts)
+int Range = DAC_MAX_COUNTS - DAC_MIN_COUNTS;  // control swing: output = offset +/- Range/2
+float offset = 500.0;          // midpoint of the output (DAC counts)
 float alpha2, error2, totalT;
 float error = 0.0;
-int dac_output = 2000;          // last value written to the DAC
+int dac_output = 0;          // last value written to the DAC
 bool sweep_active = false;
 bool prev_trigger_state = false;
 bool trigger_active_high = false;
@@ -34,12 +37,10 @@ float laser2_K_p = 3;
 float laser2_K_i = 4;
 int sign2 = 1;
 
-const float DAC_MIN_COUNTS = 1700.0f;
-const float DAC_MAX_COUNTS = 3000.0f;
 
 float laser2_error_signal_current = 0;
 float laser2_error_signal_prev = 0;
-float laser2_control_signal = 300;   // Range / 2 (set again in setup)
+float laser2_control_signal =Range / 2;
 
 static inline float clampDACValue(float value) {
   if (value > DAC_MAX_COUNTS) return DAC_MAX_COUNTS;
